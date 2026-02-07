@@ -1,0 +1,207 @@
+# GenAI Platform Docker Compose
+# Infrastructure glue only - no application logic
+
+services:
+  # =============================================================================
+  # ALWAYS-ON SERVICES (Core Execution)
+  # =============================================================================
+
+  # Frontend - Presentation layer ONLY
+  # Talks ONLY to orchestrator
+  frontend:
+    build:
+      context: ../genai-frontend
+      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_BASE=http://orchestrator:8000
+    depends_on:
+      orchestrator:
+        condition: service_healthy
+    networks:
+      - genai-network
+    restart: unless-stopped
+
+  # Orchestrator - Cognitive core
+  # The ONLY service frontend communicates with
+  orchestrator:
+    build:
+      context: ../genai-agent-orchestrator
+      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.orchestrator
+    ports:
+      - "8000:8000"
+    environment:
+      - AZURE_OPENAI_API_KEY=${AZURE_OPENAI_API_KEY}
+      - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT}
+      - AZURE_OPENAI_API_VERSION=${AZURE_OPENAI_API_VERSION:-2024-02-15-preview}
+      - AZURE_OPENAI_DEPLOYMENT_NAME=${AZURE_OPENAI_DEPLOYMENT_NAME}
+      - MEMORY_SERVICE_URL=http://memory:8001
+      - RAG_SERVICE_URL=http://rag:8002
+      - LLMOPS_BASE_URL=http://llmops:8100
+      - GENAI_ENFORCEMENT_ENABLED=${GENAI_ENFORCEMENT_ENABLED:-true}
+    depends_on:
+      memory:
+        condition: service_healthy
+      rag:
+        condition: service_healthy
+      llmops:
+        condition: service_healthy
+    networks:
+      - genai-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')" ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+
+  # Memory Service - Conversational memory (append-only)
+  memory:
+    build:
+      context: ../genai-memory-service
+      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.memory
+    ports:
+      - "8001:8001"
+    networks:
+      - genai-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')" ]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  # RAG Service - Document retrieval
+  rag:
+    build:
+      context: ../genai-rag-service
+      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.rag
+    ports:
+      - "8002:8002"
+    environment:
+      - RAG_ENVIRONMENT=${RAG_ENVIRONMENT:-development}
+      - RAG_LOG_LEVEL=${RAG_LOG_LEVEL:-INFO}
+      - RAG_VECTOR_STORE_TYPE=${RAG_VECTOR_STORE_TYPE:-memory}
+      - RAG_STORAGE_TYPE=${RAG_STORAGE_TYPE:-memory}
+    networks:
+      - genai-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')" ]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  # LLMOps Platform - Observability (push-only)
+  llmops:
+    build:
+      context: ../genai-llmops-platform
+      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.llmops
+    ports:
+      - "8100:8100"
+    environment:
+      - LLMOPS_STORAGE_TYPE=${LLMOPS_STORAGE_TYPE:-memory}
+      - LLMOPS_DATA_DIR=/app/data
+      - LLMOPS_DEBUG=${LLMOPS_DEBUG:-false}
+    volumes:
+      - llmops-data:/app/data
+    networks:
+      - genai-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/health')" ]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  # =============================================================================
+  # OPTIONAL SERVICES (Profiles)
+  # =============================================================================
+
+  # ML Service - Prediction (reads from LLMOps)
+  ml:
+    build:
+      context: ../genai-ml-service
+      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.ml
+    ports:
+      - "8200:8200"
+    environment:
+      - LLMOPS_BASE_URL=http://llmops:8100
+      - MODEL_STORE_DIR=/app/models
+      - PREDICTION_STORE_DIR=/app/predictions
+      - ML_DEBUG=${ML_DEBUG:-false}
+    volumes:
+      - ml-models:/app/models
+      - ml-predictions:/app/predictions
+    depends_on:
+      llmops:
+        condition: service_healthy
+    networks:
+      - genai-network
+    restart: unless-stopped
+    profiles:
+      - ml
+      - all
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8200/health')" ]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+  # Anomaly Service - Advisory detection (reads from LLMOps + ML)
+  anomaly:
+    build:
+      context: ../genai-anomaly-service
+      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.anomaly
+    ports:
+      - "8300:8300"
+    environment:
+      - LLMOPS_BASE_URL=http://llmops:8100
+      - ML_SERVICE_URL=http://ml:8200
+      - ANOMALY_STORAGE_PATH=/app/data/anomalies
+    volumes:
+      - anomaly-data:/app/data/anomalies
+    depends_on:
+      llmops:
+        condition: service_healthy
+    networks:
+      - genai-network
+    restart: unless-stopped
+    profiles:
+      - anomaly
+      - all
+    healthcheck:
+      test: [ "CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8300/health')" ]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+
+# =============================================================================
+# NETWORKS
+# =============================================================================
+
+networks:
+  genai-network:
+    driver: bridge
+    name: genai-network
+
+# =============================================================================
+# VOLUMES (Local persistence)
+# =============================================================================
+
+volumes:
+  llmops-data:
+    name: genai-llmops-data
+  ml-models:
+    name: genai-ml-models
+  ml-predictions:
+    name: genai-ml-predictions
+  anomaly-data:
+    name: genai-anomaly-data
