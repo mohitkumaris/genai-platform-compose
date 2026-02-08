@@ -27,18 +27,20 @@ services:
   # The ONLY service frontend communicates with
   orchestrator:
     build:
-      context: ../genai-agent-orchestrator
-      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.orchestrator
+      context: ..
+      dockerfile: genai-platform-compose/dockerfiles/Dockerfile.orchestrator
     ports:
       - "8000:8000"
     environment:
       - AZURE_OPENAI_API_KEY=${AZURE_OPENAI_API_KEY}
       - AZURE_OPENAI_ENDPOINT=${AZURE_OPENAI_ENDPOINT}
       - AZURE_OPENAI_API_VERSION=${AZURE_OPENAI_API_VERSION:-2024-02-15-preview}
-      - AZURE_OPENAI_DEPLOYMENT_NAME=${AZURE_OPENAI_DEPLOYMENT_NAME}
+      - AZURE_OPENAI_DEPLOYMENT=${AZURE_OPENAI_DEPLOYMENT}
       - MEMORY_SERVICE_URL=http://memory:8001
       - RAG_SERVICE_URL=http://rag:8002
       - LLMOPS_BASE_URL=http://llmops:8100
+      - LLMOPS_ENABLED=${LLMOPS_ENABLED:-true}
+      - LLMOPS_TIMEOUT_MS=${LLMOPS_TIMEOUT_MS:-500}
       - GENAI_ENFORCEMENT_ENABLED=${GENAI_ENFORCEMENT_ENABLED:-true}
     depends_on:
       memory:
@@ -77,8 +79,8 @@ services:
   # RAG Service - Document retrieval
   rag:
     build:
-      context: ../genai-rag-service
-      dockerfile: ../genai-platform-compose/dockerfiles/Dockerfile.rag
+      context: ..
+      dockerfile: genai-platform-compose/dockerfiles/Dockerfile.rag
     ports:
       - "8002:8002"
     environment:

@@ -2,24 +2,32 @@ FROM python:3.11-slim
 
 WORKDIR /app
 
-# Install dependencies
-COPY pyproject.toml README.md ./
+# Copy internal dependency from sibling repo
+COPY genai-mcp-core /deps/genai-mcp-core
+
+# Install internal dependency first (local path, NOT PyPI)
+RUN pip install --no-cache-dir /deps/genai-mcp-core
+
+# Install orchestrator dependencies
+COPY genai-agent-orchestrator/pyproject.toml genai-agent-orchestrator/README.md ./
 RUN pip install --no-cache-dir -e .
 
 # Copy application code
-COPY app/ app/
-COPY orchestration/ orchestration/
-COPY agents/ agents/
-COPY policy/ policy/
-COPY cost/ cost/
-COPY sla/ sla/
-COPY enforcement/ enforcement/
-COPY validation/ validation/
-COPY memory/ memory/
-COPY llm/ llm/
-COPY mcp/ mcp/
-COPY observability/ observability/
-COPY evaluation/ evaluation/
+COPY genai-agent-orchestrator/app/ app/
+COPY genai-agent-orchestrator/orchestration/ orchestration/
+COPY genai-agent-orchestrator/agents/ agents/
+COPY genai-agent-orchestrator/policy/ policy/
+COPY genai-agent-orchestrator/cost/ cost/
+COPY genai-agent-orchestrator/sla/ sla/
+COPY genai-agent-orchestrator/enforcement/ enforcement/
+COPY genai-agent-orchestrator/validation/ validation/
+COPY genai-agent-orchestrator/memory/ memory/
+COPY genai-agent-orchestrator/llm/ llm/
+COPY genai-agent-orchestrator/mcp/ mcp/
+COPY genai-agent-orchestrator/observability/ observability/
+COPY genai-agent-orchestrator/evaluation/ evaluation/
+COPY genai-agent-orchestrator/schemas/ schemas/
+COPY genai-agent-orchestrator/prompts/ prompts/
 
 # Create non-root user
 RUN useradd -m appuser && chown -R appuser:appuser /app
